@@ -1,25 +1,41 @@
-import { Button } from "@/components/ui/button";
-import { Loader2 } from "lucide-react";
-import { Streamdown } from 'streamdown';
-
-/**
- * All content in this page are only for example, replace with your own feature implementation
- * When building pages, remember your instructions in Frontend Best Practices, Design Guide and Common Pitfalls
+/*
+ * Home Page — Vital Ring Landing Page
+ * Diseño: Obsidian Luxe — Minimalismo industrial premium
+ * Paleta: Negro mate (#0A0A0A), Plata (#C0C0C0), Oro (#C9A96E), Blanco (#FFFFFF)
+ * Tipografía: Space Grotesk (display) + DM Sans (body)
  */
-export default function Home() {
-  // If theme is switchable in App.tsx, we can implement theme toggling like this:
-  // const { theme, toggleTheme } = useTheme();
+import Navbar from "@/components/Navbar";
+import HeroSection from "@/components/HeroSection";
+import SocialProof from "@/components/SocialProof";
+import FeaturesSection from "@/components/FeaturesSection";
+import ColorsSection from "@/components/ColorsSection";
+import AppSection from "@/components/AppSection";
+import SpecsSection from "@/components/SpecsSection";
+import PricingSection from "@/components/PricingSection";
+import LifestyleSection from "@/components/LifestyleSection";
+import ReviewsSection from "@/components/ReviewsSection";
+import SizingSection from "@/components/SizingSection";
+import FAQSection from "@/components/FAQSection";
+import CTASection from "@/components/CTASection";
+import Footer from "@/components/Footer";
 
+export default function Home() {
   return (
-    <div className="min-h-screen flex flex-col">
-      <main>
-        {/* Example: lucide-react for icons */}
-        <Loader2 className="animate-spin" />
-        Example Page
-        {/* Example: Streamdown for markdown rendering */}
-        <Streamdown>Any **markdown** content</Streamdown>
-        <Button variant="default">Example Button</Button>
-      </main>
+    <div className="min-h-screen bg-[#050505] text-white overflow-x-hidden">
+      <Navbar />
+      <HeroSection />
+      <SocialProof />
+      <FeaturesSection />
+      <ColorsSection />
+      <AppSection />
+      <SpecsSection />
+      <PricingSection />
+      <LifestyleSection />
+      <ReviewsSection />
+      <SizingSection />
+      <FAQSection />
+      <CTASection />
+      <Footer />
     </div>
   );
 }
