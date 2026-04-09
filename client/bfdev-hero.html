@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>BF Dev — Desarrollo Web Premium</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --bg: #03030a;
+    --text-primary: #f0f0ff;
+    --text-dim: rgba(200,200,255,0.45);
+    --brand-color: rgba(160,140,255,0.7);
+  }
+
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    cursor: none;
+  }
+
+  /* ── layout ── */
+  #hero {
+    position: relative;
+    width: 100vw; height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  /* ── canvas layers ── */
+  #bgCanvas, #starCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+  }
+  #bgCanvas { z-index: 0; }
+  #starCanvas { z-index: 1; }
+
+  /* ── custom cursor (desktop) ── */
+  #cursor {
+    position: fixed;
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.9);
+    box-shadow: 0 0 18px 6px rgba(180,100,255,0.6);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 100;
+    transition: transform 0.1s ease, opacity 0.3s;
+    mix-blend-mode: screen;
+  }
+
+  /* ── text ── */
+  .content {
+    position: relative;
+    z-index: 10;
+    text-align: center;
+    padding: 0 1.5rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+    /* push text to lower half */
+    margin-top: 46vh;
+  }
+
+  .brand-label {
+    font-size: clamp(0.65rem, 1.8vw, 0.85rem);
+    letter-spacing: 0.55em;
+    text-transform: uppercase;
+    color: var(--brand-color);
+    font-weight: 400;
+    margin-bottom: 1.4rem;
+    opacity: 0;
+    animation: fadeUp 1s 0.4s forwards;
+  }
+
+  h1 {
+    font-size: clamp(2.4rem, 7.5vw, 6.2rem);
+    font-weight: 800;
+    line-height: 1.04;
+    letter-spacing: -0.03em;
+    color: var(--text-primary);
+    margin-bottom: 1.2rem;
+    opacity: 0;
+    animation: fadeUp 1s 0.65s forwards;
+  }
+
+  /* Gradient highlight on key word */
+  h1 span {
+    background: linear-gradient(
+      100deg,
+      #b06fff 0%,
+      #6ecfff 35%,
+      #a0ffcb 65%,
+      #ff9fff 100%
+    );
+    background-size: 200% auto;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    animation: shimmerText 5s linear infinite;
+  }
+
+  .subtitle {
+    font-size: clamp(0.95rem, 2.4vw, 1.35rem);
+    color: var(--text-dim);
+    font-weight: 300;
+    letter-spacing: 0.015em;
+    line-height: 1.65;
+    max-width: 540px;
+    opacity: 0;
+    animation: fadeUp 1s 0.9s forwards;
+  }
+
+  /* ── keyframes ── */
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(22px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes shimmerText {
+    0%   { background-position: 0% center; }
+    100% { background-position: 200% center; }
+  }
+
+  /* ── mobile: hide cursor ── */
+  @media (hover: none) {
+    #cursor { display: none; }
+    html, body { cursor: default; }
+  }
+</style>
+</head>
+<body>
+
+<div id="hero">
+  <canvas id="bgCanvas"></canvas>
+  <canvas id="starCanvas"></canvas>
+
+  <div class="content">
+    <p class="brand-label">BF Dev</p>
+    <h1>Lleva tu negocio<br>al <span>siguiente nivel</span></h1>
+    <p class="subtitle">Diseño y desarrollo web premium que convierte visitantes en clientes y visiones en realidad.</p>
+  </div>
+</div>
+
+<div id="cursor"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ──────────────────────────────────────────────
+     STATE
+  ────────────────────────────────────────────── */
+  let W = window.innerWidth,  H = window.innerHeight;
+  let t = 0;
+
+  // Normalised input  -1..1
+  let rawX = 0, rawY = 0;
+  // Smoothed
+  let smX = 0, smY = 0;
+
+  /* ──────────────────────────────────────────────
+     CANVAS SETUP
+  ────────────────────────────────────────────── */
+  const bgCvs  = document.getElementById('bgCanvas');
+  const bgCtx  = bgCvs.getContext('2d');
+  const starCvs = document.getElementById('starCanvas');
+  const starCtx = starCvs.getContext('2d');
+
+  function resize() {
+    W = window.innerWidth;  H = window.innerHeight;
+    bgCvs.width  = starCvs.width  = W;
+    bgCvs.height = starCvs.height = H;
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  /* ──────────────────────────────────────────────
+     INPUT: MOUSE (desktop)
+  ────────────────────────────────────────────── */
+  const cursor = document.getElementById('cursor');
+
+  window.addEventListener('mousemove', e => {
+    rawX = (e.clientX / W - 0.5) * 2;
+    rawY = (e.clientY / H - 0.5) * 2;
+    cursor.style.left = e.clientX + 'px';
+    cursor.style.top  = e.clientY + 'px';
+  });
+
+  /* ──────────────────────────────────────────────
+     INPUT: GYROSCOPE (mobile)
+  ────────────────────────────────────────────── */
+  const isTouchDevice = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+
+  function initGyro() {
+    const handler = e => {
+      // gamma: left/right tilt (-90..90), beta: front/back (-180..180)
+      rawX = Math.max(-1, Math.min(1, (e.gamma || 0) / 35));
+      rawY = Math.max(-1, Math.min(1, ((e.beta  || 0) - 30) / 35));
+    };
+
+    if (typeof DeviceOrientationEvent !== 'undefined' &&
+        typeof DeviceOrientationEvent.requestPermission === 'function') {
+      // iOS 13+ — need user gesture
+      document.addEventListener('click', () => {
+        DeviceOrientationEvent.requestPermission()
+          .then(r => { if (r === 'granted') window.addEventListener('deviceorientation', handler); })
+          .catch(() => {});
+      }, { once: true });
+    } else {
+      window.addEventListener('deviceorientation', handler);
+    }
+  }
+
+  if (isTouchDevice) initGyro();
+
+  /* ──────────────────────────────────────────────
+     BACKGROUND: subtle dark nebula
+  ────────────────────────────────────────────── */
+  // Pre-build a set of soft orbs once, then animate hue
+  const orbs = [
+    { x: 0.15, y: 0.25, r: 0.55, h: 270, s: 80, l: 8 },
+    { x: 0.85, y: 0.20, r: 0.50, h: 200, s: 80, l: 7 },
+    { x: 0.50, y: 0.80, r: 0.60, h: 300, s: 70, l: 6 },
+    { x: 0.70, y: 0.60, r: 0.40, h: 230, s: 75, l: 7 },
+  ];
+
+  function drawBackground(dt) {
+    bgCtx.clearRect(0, 0, W, H);
+    bgCtx.fillStyle = '#03030a';
+    bgCtx.fillRect(0, 0, W, H);
+
+    bgCtx.save();
+    bgCtx.globalCompositeOperation = 'screen';
+    orbs.forEach((o, i) => {
+      const hue = (o.h + dt * 15 + i * 20) % 360;
+      const ox = o.x * W + smX * 20;
+      const oy = o.y * H + smY * 20;
+      const r  = o.r * Math.max(W, H);
+      const g = bgCtx.createRadialGradient(ox, oy, 0, ox, oy, r);
+      g.addColorStop(0,   `hsla(${hue},${o.s}%,${o.l + 4}%,0.9)`);
+      g.addColorStop(0.4, `hsla(${hue},${o.s}%,${o.l}%,0.5)`);
+      g.addColorStop(1,   `hsla(${hue},${o.s}%,${o.l - 4}%,0)`);
+      bgCtx.beginPath();
+      bgCtx.arc(ox, oy, r, 0, Math.PI * 2);
+      bgCtx.fillStyle = g;
+      bgCtx.fill();
+    });
+    bgCtx.restore();
+  }
+
+  /* ──────────────────────────────────────────────
+     STAR GEOMETRY
+  ────────────────────────────────────────────── */
+  function buildStarPoints(cx, cy, outerR, innerR, n) {
+    const pts = [];
+    for (let i = 0; i < n * 2; i++) {
+      const a = (i * Math.PI) / n - Math.PI / 2;
+      const r = i % 2 === 0 ? outerR : innerR;
+      pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+    }
+    return pts;
+  }
+
+  function traceStar(ctx, pts) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+  }
+
+  /* ──────────────────────────────────────────────
+     STAR DRAW
+  ────────────────────────────────────────────── */
+  function drawStar(dt, offX, offY) {
+    starCtx.clearRect(0, 0, W, H);
+
+    const cx    = W / 2 + offX;
+    const cy    = H * 0.30 + offY;           // upper-centre
+    const outer = Math.min(W, H) * 0.28;
+    const inner = outer * 0.38;
+    const pts   = buildStarPoints(cx, cy, outer, inner, 5);
+
+    // ── 1. Deep glow halos (back to front)
+    starCtx.save();
+    starCtx.globalCompositeOperation = 'screen';
+    for (let layer = 6; layer >= 1; layer--) {
+      const scale = 1 + layer * 0.18;
+      const blur  = layer * 22;
+      const alpha = 0.04 + layer * 0.015;
+      const hue   = (dt * 35 + layer * 42) % 360;
+
+      starCtx.save();
+      starCtx.filter = `blur(${blur}px)`;
+      starCtx.globalAlpha = alpha;
+
+      const g = starCtx.createRadialGradient(cx, cy, 0, cx, cy, outer * scale);
+      g.addColorStop(0,   `hsl(${hue},100%,80%)`);
+      g.addColorStop(0.5, `hsl(${(hue + 80) % 360},100%,65%)`);
+      g.addColorStop(1,   `hsl(${(hue + 160) % 360},100%,50%)`);
+
+      const gpts = buildStarPoints(cx, cy, outer * scale, inner * scale, 5);
+      traceStar(starCtx, gpts);
+      starCtx.fillStyle = g;
+      starCtx.fill();
+      starCtx.restore();
+    }
+    starCtx.restore();
+
+    // ── 2. Aurora rays (thin streaks)
+    starCtx.save();
+    starCtx.globalCompositeOperation = 'screen';
+    const rayCount = 8;
+    for (let i = 0; i < rayCount; i++) {
+      const angle = (i / rayCount) * Math.PI * 2 + dt * 0.18;
+      const hue   = (dt * 50 + i * (360 / rayCount)) % 360;
+      const len   = outer * (1.8 + Math.sin(dt * 1.2 + i) * 0.4);
+      const width = outer * 0.06;
+
+      starCtx.save();
+      starCtx.translate(cx, cy);
+      starCtx.rotate(angle);
+      starCtx.filter = 'blur(8px)';
+
+      const rg = starCtx.createLinearGradient(0, 0, len, 0);
+      rg.addColorStop(0,   `hsla(${hue},100%,75%,0.45)`);
+      rg.addColorStop(0.6, `hsla(${(hue+60)%360},100%,60%,0.2)`);
+      rg.addColorStop(1,   `hsla(${(hue+120)%360},100%,50%,0)`);
+
+      starCtx.beginPath();
+      starCtx.moveTo(0, -width / 2);
+      starCtx.lineTo(len, 0);
+      starCtx.lineTo(0,  width / 2);
+      starCtx.closePath();
+      starCtx.fillStyle = rg;
+      starCtx.fill();
+      starCtx.restore();
+    }
+    starCtx.restore();
+
+    // ── 3. Main iridescent star fill
+    starCtx.save();
+
+    // Conic gradient — full rainbow cycling
+    const conicHueOffset = dt * 50;
+    const cg = starCtx.createConicGradient(
+      (conicHueOffset * Math.PI) / 180,
+      cx, cy
+    );
+    const stops = [
+      [0,    300], // magenta
+      [0.14, 240], // violet
+      [0.28, 200], // sky-blue
+      [0.42, 160], // teal
+      [0.56, 120], // mint
+      [0.70,  60], // gold
+      [0.84,  20], // coral
+      [1.0,  300], // back to magenta
+    ];
+    stops.forEach(([pos, h]) => {
+      cg.addColorStop(pos, `hsl(${(h + conicHueOffset) % 360},100%,70%)`);
+    });
+
+    traceStar(starCtx, pts);
+    starCtx.fillStyle = cg;
+    starCtx.fill();
+
+    // ── 4. Specular highlight (moving white sheen)
+    const shineProg = (Math.sin(dt * 0.7) + 1) / 2;  // 0..1
+    const shineAngle = shineProg * Math.PI * 2;
+    const sX = cx + Math.cos(shineAngle) * outer * 0.45;
+    const sY = cy + Math.sin(shineAngle) * outer * 0.30;
+
+    const sg = starCtx.createRadialGradient(sX, sY, 0, sX, sY, outer * 0.7);
+    sg.addColorStop(0,   'rgba(255,255,255,0.65)');
+    sg.addColorStop(0.2, 'rgba(255,255,255,0.18)');
+    sg.addColorStop(1,   'rgba(255,255,255,0)');
+
+    traceStar(starCtx, pts);
+    starCtx.fillStyle = sg;
+    starCtx.fill();
+
+    // ── 5. Thin bright edge
+    traceStar(starCtx, pts);
+    const edgeH = (dt * 60) % 360;
+    starCtx.strokeStyle = `hsla(${edgeH},100%,90%,0.5)`;
+    starCtx.lineWidth = 1.5;
+    starCtx.stroke();
+
+    starCtx.restore();
+
+    // ── 6. Sparkle dots on the star tip-points
+    starCtx.save();
+    starCtx.globalCompositeOperation = 'screen';
+    for (let i = 0; i < 5; i++) {
+      const [sx, sy] = pts[i * 2];      // outer tips (even indices)
+      const ph  = (dt * 70 + i * 72) % 360;
+      const sp  = (Math.sin(dt * 3 + i * 1.3) + 1) / 2;
+      const sr  = 6 + sp * 10;
+
+      starCtx.filter = 'blur(3px)';
+      const spg = starCtx.createRadialGradient(sx, sy, 0, sx, sy, sr);
+      spg.addColorStop(0, `hsla(${ph},100%,95%,0.95)`);
+      spg.addColorStop(1, `hsla(${ph},100%,70%,0)`);
+      starCtx.beginPath();
+      starCtx.arc(sx, sy, sr, 0, Math.PI * 2);
+      starCtx.fillStyle = spg;
+      starCtx.fill();
+
+      // Cross flare
+      starCtx.filter = 'blur(1px)';
+      starCtx.strokeStyle = `hsla(${ph},100%,97%,${0.5 + sp * 0.4})`;
+      starCtx.lineWidth = 1;
+      const fl = 14 + sp * 18;
+      starCtx.beginPath();
+      starCtx.moveTo(sx - fl, sy); starCtx.lineTo(sx + fl, sy);
+      starCtx.moveTo(sx, sy - fl); starCtx.lineTo(sx, sy + fl);
+      starCtx.stroke();
+    }
+    starCtx.restore();
+
+    // ── 7. Floating particles around star
+    starCtx.save();
+    starCtx.globalCompositeOperation = 'screen';
+    const pCount = 20;
+    for (let i = 0; i < pCount; i++) {
+      const orbit  = outer * (1.1 + (i / pCount) * 0.8);
+      const speed  = 0.15 + (i % 5) * 0.07;
+      const phase  = (i / pCount) * Math.PI * 2;
+      const px = cx + Math.cos(dt * speed + phase) * orbit * (0.7 + Math.sin(dt * 0.3 + i) * 0.3);
+      const py = cy + Math.sin(dt * speed + phase) * orbit * 0.5;
+      const ph = (dt * 80 + i * 18) % 360;
+      const br = 1.5 + Math.sin(dt * 2 + i) * 1;
+
+      starCtx.filter = 'blur(1px)';
+      const pg = starCtx.createRadialGradient(px, py, 0, px, py, br * 4);
+      pg.addColorStop(0, `hsla(${ph},100%,95%,0.8)`);
+      pg.addColorStop(1, `hsla(${ph},100%,70%,0)`);
+      starCtx.beginPath();
+      starCtx.arc(px, py, br * 4, 0, Math.PI * 2);
+      starCtx.fillStyle = pg;
+      starCtx.fill();
+    }
+    starCtx.restore();
+  }
+
+  /* ──────────────────────────────────────────────
+     MAIN LOOP
+  ────────────────────────────────────────────── */
+  function tick() {
+    t += 0.007;
+
+    // Smooth input (lerp)
+    const lerpFactor = isTouchDevice ? 0.04 : 0.06;
+    smX += (rawX - smX) * lerpFactor;
+    smY += (rawY - smY) * lerpFactor;
+
+    const parallaxScale = isTouchDevice ? 55 : 75;
+    const offX = smX * parallaxScale;
+    const offY = smY * parallaxScale;
+
+    drawBackground(t);
+    drawStar(t, offX, offY);
+
+    requestAnimationFrame(tick);
+  }
+
+  tick();
+
+})();
+</script>
+</body>
+</html>
